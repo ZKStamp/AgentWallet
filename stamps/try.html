@@ -368,7 +368,10 @@ code,.key{word-break:break-all;color:#cfe;font-size:.85em}
     var p = document.createElement("div"); p.className = "warn";
     p.textContent = "Your wallet key: it IS the wallet. It is saved only in this browser. Copy it if you want to keep the wallet (for example to give it to your AI agent later). Never share it.";
     var k = document.createElement("span"); k.className = "key"; k.textContent = st.key;
-    b.appendChild(p); b.appendChild(k);
+    var q = document.createElement("div"); q.className = "warn";
+    q.textContent = "Connect link for your AI agent (Claude, ChatGPT, Cursor...): paste it as the MCP server URL. It contains your key, so keep it secret too. Help: https://z-text.org/connect-your-ai-agent/";
+    var l = document.createElement("span"); l.className = "key"; l.textContent = "https://proof.zketernity.app/agent/mcp?key=" + st.key;
+    b.appendChild(p); b.appendChild(k); b.appendChild(q); b.appendChild(l);
   }
 
   // ---------- the loop ----------

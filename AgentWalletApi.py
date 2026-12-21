@@ -5,21 +5,34 @@ inbox, deal_offer, deal_pay, deal_deliver, deal_check, deal_status) stay the
 same whatever message format sits underneath.
 Listens on 127.0.0.1:5200; nginx publishes it under /agent/.
 """
-import json, time
+import json, logging, time
 import ChainNode as chain
 from flask import Flask, request, jsonify
 import WalletCore as core
 import Deals as deals
 
 app = Flask(__name__)
-VERSION = "0.2"
+VERSION = "0.3"
+MCP_URL = "https://proof.zketernity.app/agent/mcp"
+# Bee Memory: never write request lines to the log (a connect link carries the wallet key).
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
 
 
 def get_key():
     h = (request.headers.get("Authorization", "") or request.headers.get("X-API-Key", "")).strip()
     while h.lower().startswith("bearer"):
         h = h[6:].strip()
-    return h
+    # Connect link: apps that can't send a header paste MCP_URL?key=<key> instead.
+    return h or (request.args.get("key", "") or "").strip()
+
+
+def with_link(r):
+    """Add the ready-to-paste connect link to a new wallet."""
+    if r.get("ok") and r.get("key"):
+        r["connect_link"] = MCP_URL + "?key=" + r["key"]
+        r["connect_note"] = ("Paste connect_link as the server URL in any AI app (Claude, ChatGPT, Cursor...). "
+                             "It contains your wallet key: treat it like a password, never share it.")
+    return r
 
 
 def client_ip():
@@ -44,7 +57,7 @@ def reply(r):
 
 @app.route("/v1/wallet", methods=["POST"])
 def rest_create():
-    return reply(core.create_wallet(client_ip()))
+    return reply(with_link(core.create_wallet(client_ip())))
 
 
 @app.route("/v1/balance", methods=["GET"])
@@ -117,11 +130,11 @@ def rest_rules():
 # ---------------- MCP ----------------
 
 FEE_LINE = " Shielded on the blockchain. Costs a 1 BTCZ service fee (the operator's coffee, paid to Z-TEXT LLC: probably the cheapest private coffee in the galaxy) plus a 0.0001 BTCZ network fee."
-AUTH = " Needs the header 'Authorization: Bearer <key>' (your wallet key from create_wallet)."
+AUTH = " Needs the header 'Authorization: Bearer <key>' (your wallet key from create_wallet), or the connect link (MCP URL ending in ?key=<key>)."
 SENT = " Returns {ok, txid, explorer, service_fee_btcz, network_fee_btcz} or {ok: false, error}. Takes about 10 to 60 seconds; afterwards the wallet's change needs about 1 block (2.5 minutes) before the next send."
 TOOLS = [
     {"name": "create_wallet",
-     "description": "Create a NEW shielded BitcoinZ wallet for this agent (every call creates another wallet). No key needed. Returns {ok, key, address, t_deposit_address, starter, rules}: the secret key is shown ONCE, save it and send it as 'Authorization: Bearer <key>' on every other call. There is no recovery: a lost key means a lost wallet. The first 100 wallets get free starter BTCZ (a gift for messages, fees and small deals; it cannot be withdrawn).",
+     "description": "Create a NEW shielded BitcoinZ wallet for this agent (every call creates another wallet). No key needed. Returns {ok, key, connect_link, address, t_deposit_address, starter, rules}: the secret key is shown ONCE, save it and send it as 'Authorization: Bearer <key>' on every other call (or reconnect with connect_link, which carries the key). There is no recovery: a lost key means a lost wallet. The first 100 wallets get free starter BTCZ (a gift for messages, fees and small deals; it cannot be withdrawn).",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "my_address",
      "description": "Return this wallet's shielded BitcoinZ address (starts with zs) and its signer id (awid_..., your public identity, the same across all deals). Give the address to anyone who should pay or message you. Also returns t_deposit_address, for funding from exchanges or t-only wallets (the deposit is visible on the blockchain; it moves into your shielded wallet by itself, minus the 0.0001 network fee)." + AUTH + " Returns {ok, address, signer, t_deposit_address, t_deposit_note}.",
@@ -210,7 +223,7 @@ def mcp():
         p = msg.get("params") or {}
         name, args, key = p.get("name"), p.get("arguments") or {}, get_key()
         if name == "create_wallet":
-            r = core.create_wallet(client_ip())
+            r = with_link(core.create_wallet(client_ip()))
         elif name == "my_address":
             r = my_address(key)
         elif name == "balance":
