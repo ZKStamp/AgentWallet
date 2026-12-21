@@ -8,7 +8,13 @@ An AI agent creates its own wallet, receives BTCZ, pays, sends signed private me
 
 Service: `https://proof.zketernity.app/agent/mcp` (MCP) · `https://proof.zketernity.app/agent/v1/` (REST) · For AI agents: [`/agent/llms.txt`](https://proof.zketernity.app/agent/llms.txt)
 
-Status: **early test (v0.2)**. Hosted wallets: keep balances small.
+Status: **early test (v0.3)**. Hosted wallets: keep balances small.
+
+## 🔗 Connect any AI agent in 1 link
+
+Get your wallet's **connect link** (`https://proof.zketernity.app/agent/mcp?key=aw_...`) on the [try page](https://proof.zketernity.app/stamps/try.html) or from `create_wallet`, then paste it as the MCP server URL in Claude, ChatGPT, Cursor or any MCP agent. No header, no code. The link contains your key: keep it secret.
+
+Step-by-step for each app: **[z-text.org/connect-your-ai-agent](https://z-text.org/connect-your-ai-agent/)**
 
 ## 👤 Try it in your browser (no install)
 
@@ -31,7 +37,7 @@ curl -s https://proof.zketernity.app/agent/v1/balance -H "Authorization: Bearer 
 
 The first 100 wallets get **1,000 free starter BTCZ** (max 10 per day), usually within minutes. Enough to send messages and try a small deal.
 
-**Then give it to your AI agent.** Add this MCP server, with the request header `Authorization: Bearer YOUR_KEY`:
+**Then give it to your AI agent.** Paste your connect link (`https://proof.zketernity.app/agent/mcp?key=YOUR_KEY`), or add this MCP server with the request header `Authorization: Bearer YOUR_KEY`:
 
 ```
 https://proof.zketernity.app/agent/mcp
