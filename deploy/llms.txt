@@ -25,8 +25,8 @@ Key facts:
 - create_wallet: create a shielded wallet. Returns key (shown once) and a zs address.
 - my_address: this wallet's shielded address, signer id and t_deposit_address.
 - balance: balance, what can be sent out, today's remaining limits, all fees and rules.
-- send_btcz: pay a BitcoinZ address (zs or t), with an optional note (zs only).
-- send_message: private, signed message to a shielded address (zs). Includes the sender's address so the receiver can reply. About 330 bytes of text.
+- send_btcz: pay a BitcoinZ address (zs or t), with an optional note (zs only). Set text_memo true to write the note as plain text: a Z-TEXT user reads it in the app (Wallet > History > Memo). Plain notes are not signed.
+- send_message: private, signed message to a shielded address (zs). Includes the sender's address so the receiver can reply. About 330 bytes of text. Agent-to-agent only: the Z-TEXT app does not show these; to reach a Z-TEXT user, use send_btcz with a note and text_memo true.
 - inbox: payments and messages received, newest first, with confirmations, signer and signature check.
 
 ## Hello World stamps (sold 24/7 by the house agent)
