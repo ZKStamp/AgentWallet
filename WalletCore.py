@@ -422,7 +422,7 @@ def _execute(con, send_id, acc_id, from_addr, outputs, plan):
     return {"ok": True, "txid": txid, "explorer": "https://explorer.btcz.rocks/tx/" + txid}
 
 
-def _signed_send(key, kind, to, amount, text=None, deal=False):
+def _signed_send(key, kind, to, amount, text=None, deal=False, plain=False):
     """One shielded send: a payment (optional signed note) or a signed message.
     kind: 'payment' or 'message'. deal=True lets starter coins pay (deals only)."""
     kind_addr = chain.is_valid_address(to)
@@ -444,7 +444,16 @@ def _signed_send(key, kind, to, amount, text=None, deal=False):
             con.close()
             return {"ok": False, "error": "a note can only be attached when sending to a shielded (zs) address"}
         try:
-            memo = codecs.SIGNED.encode_signed(AgentSign.seed_for_key(key), acc[1], to, str(text))
+            if plain:
+                # Plain UTF-8 memo, as normal wallets write it: readable in the Z-TEXT app's
+                # payment details and other wallets, but NOT signed (sender cannot be verified).
+                memo = str(text).encode("utf-8")
+                if not memo or len(memo) > codecs.MEMO_SIZE:
+                    raise ValueError("text memo: 1 to %d bytes" % codecs.MEMO_SIZE)
+                if memo.startswith((b"AW1\n", b"AW2\n")):
+                    raise ValueError("text memo cannot start with AW1/AW2")
+            else:
+                memo = codecs.SIGNED.encode_signed(AgentSign.seed_for_key(key), acc[1], to, str(text))
         except ValueError as e:
             con.close()
             return {"ok": False, "error": str(e)}
@@ -471,12 +480,14 @@ def _signed_send(key, kind, to, amount, text=None, deal=False):
     if r["ok"]:
         r.update({"service_fee_btcz": str(FEE), "network_fee_btcz": str(chain.NET_FEE),
                   "starter_gift_used_btcz": str(plan["gift_used"])})
-        if memo:
+        if memo and plain:
+            r.update({"format": "text-memo", "signed": False})
+        elif memo:
             r.update({"format": codecs.SIGNED.name, "signer": signer_for_key(key)})
     return r
 
 
-def send_btcz(key, to, amount, note=None, deal=False):
+def send_btcz(key, to, amount, note=None, deal=False, text_memo=False):
     try:
         amount = Decimal(str(amount)).quantize(Decimal("0.00000001"))
     except Exception:
@@ -485,7 +496,7 @@ def send_btcz(key, to, amount, note=None, deal=False):
         return {"ok": False, "error": "amount must be positive"}
     if amount > MAX_PER_SEND:
         return {"ok": False, "error": "max %s BTCZ per payment" % MAX_PER_SEND}
-    r = _signed_send(key, "payment", to, amount, note if note else None, deal)
+    r = _signed_send(key, "payment", to, amount, note if note else None, deal, plain=bool(text_memo))
     if r["ok"]:
         r["sent_btcz"] = str(amount)
     return r

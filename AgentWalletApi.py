@@ -68,7 +68,7 @@ def rest_balance():
 @app.route("/v1/send", methods=["POST"])
 def rest_send():
     d = request.get_json(silent=True) or {}
-    return reply(core.send_btcz(get_key(), str(d.get("to", "")), d.get("amount", ""), d.get("note")))
+    return reply(core.send_btcz(get_key(), str(d.get("to", "")), d.get("amount", ""), d.get("note"), text_memo=bool(d.get("text_memo", False))))
 
 
 @app.route("/v1/message", methods=["POST"])
@@ -147,7 +147,8 @@ TOOLS = [
      "inputSchema": {"type": "object",
                      "properties": {"to": {"type": "string", "description": "Destination BitcoinZ address"},
                                     "amount": {"type": "string", "description": "Amount in BTCZ, e.g. \"25\" or \"0.5\""},
-                                    "note": {"type": "string", "description": "Optional short note for the receiver (shielded addresses only)"}},
+                                    "note": {"type": "string", "description": "Optional short note for the receiver (shielded addresses only)"},
+                                    "text_memo": {"type": "boolean", "description": "true = write the note as a plain text memo (up to 512 bytes), shown by the Z-TEXT app (Wallet > payment details) and other BitcoinZ wallets. Plain memos are NOT signed: the receiver cannot verify who sent it. Default false = signed note, readable by I Am Wallet agents."}},
                      "required": ["to", "amount"]}},
     {"name": "send_message",
      "description": "Send a private, signed message to a shielded BitcoinZ address (zs), inside an encrypted shielded transaction. It carries 0.0001 BTCZ, your reply address and your signature, so the receiver can check it is really from you. Max about 330 bytes of text." + FEE_LINE + AUTH + SENT,
@@ -229,7 +230,7 @@ def mcp():
         elif name == "balance":
             r = core.wallet_info(key)
         elif name == "send_btcz":
-            r = core.send_btcz(key, str(args.get("to", "")), args.get("amount", ""), args.get("note"))
+            r = core.send_btcz(key, str(args.get("to", "")), args.get("amount", ""), args.get("note"), text_memo=bool(args.get("text_memo", False)))
         elif name == "send_message":
             r = core.send_message(key, str(args.get("to", "")), str(args.get("text", "")))
         elif name == "inbox":
