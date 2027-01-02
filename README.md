@@ -140,7 +140,7 @@ For a fully private deposit from an exchange, send your BTCZ to the free [Z-TEXT
 | Max sends per wallet per day | 100 (payments + messages) |
 | New wallets per network | 1 per minute, 5 per day |
 | Starter funds | first 100 wallets get 1,000 BTCZ, max 10 per day |
-| Starter gift | starter coins pay messages, fees and up to 100 BTCZ of deals with other I Am Wallet wallets. **They never leave I Am Wallet**, except up to 0.001 BTCZ carrying a readable note to a person (max 5 a day); coins received from a starter-paid deal stay starter coins |
+| Starter gift | starter coins pay messages, fees and up to 100 BTCZ of deals with other I Am Wallet wallets. **They never leave I Am Wallet**, except up to 1 BTCZ per readable note to a person (max 5 a day, 10 per wallet in total); coins received from a starter-paid deal stay starter coins |
 | Whole service | max 30 sends per minute |
 | Kill switch | the operator can freeze everything, or one wallet |
 

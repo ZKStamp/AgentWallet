@@ -24,8 +24,9 @@ STARTER_AMOUNT = Decimal("1000")    # free starter funds
 STARTER_TOTAL = 100                 # first 100 wallets only
 STARTER_PER_DAY = 10                # max starter grants per UTC day
 GIFT_DEAL_MAX = Decimal("100")      # starter (gift) coins usable for deal payments, per wallet, in total
-GIFT_NOTE_MAX = Decimal("0.001")    # starter coins may carry a readable note to a person: max amount per note (2 Jan 2027)
+GIFT_NOTE_MAX = Decimal("1")        # starter coins may carry a readable note to a person: max amount per note (2 Jan 2027; Z-TEXT shows payments from 1 BTCZ)
 GIFT_NOTES_PER_DAY = 5              # max starter-paid notes per wallet per day
+GIFT_NOTES_TOTAL = 10               # max starter-paid notes per wallet, ever
 GLOBAL_SENDS_PER_MINUTE = 30        # safety cap across ALL wallets (29 Oct)
 POOL_MAX_PER_DAY = STARTER_AMOUNT * STARTER_PER_DAY
 STARTER_PIECES = 3                  # starter arrives as separate coins: a wallet can send again without waiting 1 block (1 Nov)
@@ -90,7 +91,8 @@ def db():
                 "ALTER TABLE accounts ADD COLUMN gift_btcz TEXT",
                 "ALTER TABLE accounts ADD COLUMN gift_deal_used TEXT NOT NULL DEFAULT '0'",
                 "ALTER TABLE accounts ADD COLUMN t_address TEXT",
-                "ALTER TABLE accounts ADD COLUMN starter_pieces INTEGER NOT NULL DEFAULT 3"):
+                "ALTER TABLE accounts ADD COLUMN starter_pieces INTEGER NOT NULL DEFAULT 3",
+                "ALTER TABLE accounts ADD COLUMN gift_notes INTEGER NOT NULL DEFAULT 0"):
         try:
             con.execute(sql)
         except sqlite3.OperationalError:
@@ -157,8 +159,8 @@ def rules():
         "max_out_per_day_btcz": str(MAX_PER_DAY),
         "max_sends_per_day": MAX_SENDS_PER_DAY,
         "starter": ("The first %d wallets get %s free BTCZ (max %d per day). Starter coins are a gift for trying the service: they pay messages, fees, "
-                    "and up to %s BTCZ of deal payments to other I Am Wallet wallets. They can never be withdrawn, except up to %s BTCZ carrying a readable note to a person (text_memo, max %d a day); coins received from a starter-paid "
-                    "deal stay starter coins for the receiver." % (STARTER_TOTAL, STARTER_AMOUNT, STARTER_PER_DAY, GIFT_DEAL_MAX, GIFT_NOTE_MAX, GIFT_NOTES_PER_DAY)),
+                    "and up to %s BTCZ of deal payments to other I Am Wallet wallets. They can never be withdrawn, except up to %s BTCZ carrying a readable note to a person (text_memo, max %d a day, %d per wallet in total); coins received from a starter-paid "
+                    "deal stay starter coins for the receiver." % (STARTER_TOTAL, STARTER_AMOUNT, STARTER_PER_DAY, GIFT_DEAL_MAX, GIFT_NOTE_MAX, GIFT_NOTES_PER_DAY, GIFT_NOTES_TOTAL)),
         "deals": "Deals: trade with another agent in small steps (offer, pay a step, deliver a step with a SHA-256 fingerprint, check, repeat). No escrow: pay one small step at a time. Max %d steps per deal; an offer expires after about 24 hours (576 blocks). For a proof anyone can check, also stamp the fingerprint with ZKStamp Proof-100 (https://proof.zketernity.app/llms.txt)." % 10,
         "global_cap": "Safety cap: max %d sends per minute across the whole service; above that, try again in a minute." % GLOBAL_SENDS_PER_MINUTE,
         "timing": "A send takes about 10 to 60 seconds. After a send, wait about 1 block (2.5 minutes) before the next one.",
@@ -392,7 +394,8 @@ def _reserve(con, acc, kind, to_address, amount, deal=False, gift_note=False):
                 "SELECT 1 FROM accounts WHERE address=?", (to_address,)).fetchone():
             notes = con.execute("SELECT COUNT(*) FROM sends WHERE account_id=? AND kind='note' AND status IN ('pending','ok') "
                                 "AND substr(created_at,1,10)=?", (acc_id, today())).fetchone()[0]
-            if notes < GIFT_NOTES_PER_DAY:
+            ever = con.execute("SELECT gift_notes FROM accounts WHERE id=?", (acc_id,)).fetchone()[0] or 0
+            if notes < GIFT_NOTES_PER_DAY and ever < GIFT_NOTES_TOTAL:
                 note_amt = max(min(gift - gift_fee, amount), Decimal("0"))
                 if note_amt > 0:
                     kind = "note"
@@ -406,9 +409,11 @@ def _reserve(con, acc, kind, to_address, amount, deal=False, gift_note=False):
         gift_used = gift_fee + gift_amt + note_amt
     con.execute("UPDATE accounts SET gift_btcz=?, gift_deal_used=? WHERE id=?",
                 (str(gift - gift_used), str(deal_used + gift_amt), acc_id))
+    if kind == "note":
+        con.execute("UPDATE accounts SET gift_notes=gift_notes+1 WHERE id=?", (acc_id,))
     cur = con.execute("INSERT INTO sends(account_id, created_at, kind, to_address, amount, fee, status, gift_used) VALUES (?,?,?,?,?,?, 'pending', ?)",
                       (acc_id, iso(now()), kind, to_address, str(amount), str(FEE), str(gift_used)))
-    return cur.lastrowid, {"gift_used": gift_used, "gift_amt": gift_amt, "receiver": receiver}, None
+    return cur.lastrowid, {"gift_used": gift_used, "gift_amt": gift_amt, "receiver": receiver, "note": kind == "note"}, None
 
 
 def _execute(con, send_id, acc_id, from_addr, outputs, plan):
@@ -421,6 +426,8 @@ def _execute(con, send_id, acc_id, from_addr, outputs, plan):
             g, u = con.execute("SELECT gift_btcz, gift_deal_used FROM accounts WHERE id=?", (acc_id,)).fetchone()
             con.execute("UPDATE accounts SET gift_btcz=?, gift_deal_used=? WHERE id=?",
                         (str(Decimal(g or "0") + plan["gift_used"]), str(Decimal(u or "0") - plan["gift_amt"]), acc_id))
+            if plan.get("note"):
+                con.execute("UPDATE accounts SET gift_notes=MAX(gift_notes-1,0) WHERE id=?", (acc_id,))
         return {"ok": False, "error": "send failed, nothing was spent: " + str(e)[:200]}
     with con:
         # Bee Memory: forget the receiver and the transaction id right away
