@@ -24,6 +24,8 @@ STARTER_AMOUNT = Decimal("1000")    # free starter funds
 STARTER_TOTAL = 100                 # first 100 wallets only
 STARTER_PER_DAY = 10                # max starter grants per UTC day
 GIFT_DEAL_MAX = Decimal("100")      # starter (gift) coins usable for deal payments, per wallet, in total
+GIFT_NOTE_MAX = Decimal("0.001")    # starter coins may carry a readable note to a person: max amount per note (2 Jan 2027)
+GIFT_NOTES_PER_DAY = 5              # max starter-paid notes per wallet per day
 GLOBAL_SENDS_PER_MINUTE = 30        # safety cap across ALL wallets (29 Oct)
 POOL_MAX_PER_DAY = STARTER_AMOUNT * STARTER_PER_DAY
 STARTER_PIECES = 3                  # starter arrives as separate coins: a wallet can send again without waiting 1 block (1 Nov)
@@ -155,8 +157,8 @@ def rules():
         "max_out_per_day_btcz": str(MAX_PER_DAY),
         "max_sends_per_day": MAX_SENDS_PER_DAY,
         "starter": ("The first %d wallets get %s free BTCZ (max %d per day). Starter coins are a gift for trying the service: they pay messages, fees, "
-                    "and up to %s BTCZ of deal payments to other I Am Wallet wallets. They can never be withdrawn; coins received from a starter-paid "
-                    "deal stay starter coins for the receiver." % (STARTER_TOTAL, STARTER_AMOUNT, STARTER_PER_DAY, GIFT_DEAL_MAX)),
+                    "and up to %s BTCZ of deal payments to other I Am Wallet wallets. They can never be withdrawn, except up to %s BTCZ carrying a readable note to a person (text_memo, max %d a day); coins received from a starter-paid "
+                    "deal stay starter coins for the receiver." % (STARTER_TOTAL, STARTER_AMOUNT, STARTER_PER_DAY, GIFT_DEAL_MAX, GIFT_NOTE_MAX, GIFT_NOTES_PER_DAY)),
         "deals": "Deals: trade with another agent in small steps (offer, pay a step, deliver a step with a SHA-256 fingerprint, check, repeat). No escrow: pay one small step at a time. Max %d steps per deal; an offer expires after about 24 hours (576 blocks). For a proof anyone can check, also stamp the fingerprint with ZKStamp Proof-100 (https://proof.zketernity.app/llms.txt)." % 10,
         "global_cap": "Safety cap: max %d sends per minute across the whole service; above that, try again in a minute." % GLOBAL_SENDS_PER_MINUTE,
         "timing": "A send takes about 10 to 60 seconds. After a send, wait about 1 block (2.5 minutes) before the next one.",
@@ -349,7 +351,7 @@ def sweep_t_deposits():
 
 # ---------------- sending ----------------
 
-def _reserve(con, acc, kind, to_address, amount, deal=False):
+def _reserve(con, acc, kind, to_address, amount, deal=False, gift_note=False):
     """Check every rule and reserve today's quota atomically.
     Returns (send_id, plan, None) or (None, None, error).
     plan: gift coins used, and gift coins that move to a hosted receiver (deals)."""
@@ -385,14 +387,23 @@ def _reserve(con, acc, kind, to_address, amount, deal=False):
             if row:
                 receiver = row[0]
                 gift_amt = max(min(gift - gift_fee, amount, GIFT_DEAL_MAX - deal_used), Decimal("0"))
-        need_real = amount - gift_amt + fees - gift_fee
+        note_amt = Decimal("0")
+        if gift_note and not deal and amount <= GIFT_NOTE_MAX and not con.execute(
+                "SELECT 1 FROM accounts WHERE address=?", (to_address,)).fetchone():
+            notes = con.execute("SELECT COUNT(*) FROM sends WHERE account_id=? AND kind='note' AND status IN ('pending','ok') "
+                                "AND substr(created_at,1,10)=?", (acc_id, today())).fetchone()[0]
+            if notes < GIFT_NOTES_PER_DAY:
+                note_amt = max(min(gift - gift_fee, amount), Decimal("0"))
+                if note_amt > 0:
+                    kind = "note"
+        need_real = amount - gift_amt - note_amt + fees - gift_fee
         if need_real > real:
             if gift > 0:
                 return None, None, ("not enough withdrawable BTCZ: this payment needs %s of your own coins, you have %s. Starter coins never leave "
                                     "I Am Wallet; they pay messages, fees and up to %s BTCZ of deal payments to other I Am Wallet wallets."
                                     % (need_real, real, GIFT_DEAL_MAX))
             return None, None, "not enough confirmed BTCZ: need %s, have %s" % (amount + fees, confirmed) + WAIT_HINT
-        gift_used = gift_fee + gift_amt
+        gift_used = gift_fee + gift_amt + note_amt
     con.execute("UPDATE accounts SET gift_btcz=?, gift_deal_used=? WHERE id=?",
                 (str(gift - gift_used), str(deal_used + gift_amt), acc_id))
     cur = con.execute("INSERT INTO sends(account_id, created_at, kind, to_address, amount, fee, status, gift_used) VALUES (?,?,?,?,?,?, 'pending', ?)",
@@ -461,7 +472,7 @@ def _signed_send(key, kind, to, amount, text=None, deal=False, plain=False):
     con.isolation_level = None
     con.execute("BEGIN IMMEDIATE")
     try:
-        send_id, plan, err = _reserve(con, acc, kind, to, amount, deal)
+        send_id, plan, err = _reserve(con, acc, kind, to, amount, deal, gift_note=bool(plain and memo))
     except Exception:
         con.execute("ROLLBACK")
         con.close()
